@@ -75,9 +75,12 @@ jobs:
           for s in $SYMS; do scripts/config -e "$s" || true; done
           for s in ARCH_QCOM PINCTRL_QCOM SERIAL_QCOM_GENI SERIAL_QCOM_GENI_CONSOLE \
                    QCOM_SMEM QCOM_SCM QCOM_RPMH QCOM_CLK_RPMH QCOM_RPMHPD QCOM_COMMAND_DB \
-                   HWSPINLOCK_QCOM PSTORE PSTORE_RAM PSTORE_CONSOLE DEBUG_INFO_NONE; do
+                   HWSPINLOCK_QCOM PSTORE PSTORE_RAM PSTORE_CONSOLE DEBUG_INFO_NONE \
+                   FB FB_SIMPLE FRAMEBUFFER_CONSOLE FRAMEBUFFER_CONSOLE_DETECT_PRIMARY \
+                   DUMMY_CONSOLE FONTS VGA_ARB BACKLIGHT_CLASS_DEVICE; do
             scripts/config -e "$s" || true
           done
+          scripts/config -d DRM_SIMPLEDRM -d DRM_FBDEV_EMULATION || true
           make olddefconfig
           grep -E "CONFIG_(ARCH_QCOM|PINCTRL_SM7250|SERIAL_QCOM_GENI_CONSOLE|QCOM_SMEM|PSTORE_RAM)=" .config || true
 

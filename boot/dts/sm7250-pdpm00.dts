@@ -34,7 +34,7 @@
 
 	chosen {
 		stdout-path = "serial0:115200n8";
-		bootargs = "console=ttyMSM0,115200n8 earlycon loglevel=8 ignore_loglevel";
+		bootargs = "console=ttyMSM0,115200n8 earlycon loglevel=8 ignore_loglevel fbcon=map:0";
 	};
 
 	reserved-memory {
@@ -47,6 +47,26 @@
 			ftrace-size = <0x40000>;
 			pmsg-size = <0x200000>;
 		};
+
+		/* 原厂 cont_splash_region：ABL 画的开机图就在这块内存里，simplefb 直接往这里写 */
+		framebuffer@a0000000 {
+			reg = <0x0 0xa0000000 0x0 0x2300000>;
+			no-map;
+		};
+	};
+
+	/*
+	 * 屏幕日志：simple-framebuffer 直接复用 ABL 已经点亮的 panic/splash 缓冲，
+	 * 不需要 DPU/DSI 驱动。1080x2400 @ 4Bpp = stride 4320，占用约 9.9 MiB。
+	 * 前提：ABL 加载内核后没有关屏；关屏的话这块内存写进去也看不见。
+	 */
+	framebuffer0: framebuffer@a0000000 {
+		compatible = "simple-framebuffer";
+		reg = <0x0 0xa0000000 0x0 0x2300000>;
+		width = <1080>;
+		height = <2400>;
+		stride = <4320>;
+		format = "a8r8g8b8";
 	};
 };
 

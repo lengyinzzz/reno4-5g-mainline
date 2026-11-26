@@ -43,3 +43,24 @@ su -c 'dd if=/dev/block/by-name/bootbak of=/dev/block/by-name/boot bs=1M'
 # 或 PC + fastboot
 fastboot flash boot boot_Reno4_5G_4.19.157_stockcfg.img
 ```
+
+## 没有 PC 怎么试主线内核（safe slot 方案）
+
+这台机没有 A/B 双槽，但 `recovery` 分区是**标准 Android boot 镜像**（实测 magic `ANDROID!`），
+ABL 会独立加载它的内核。所以可以把主线刷进 `recovery`，`boot` 保持原厂：
+
+```bash
+# 1) 备份（已做，96MB x2，在 /sdcard/Download/DSH-Go/backup/）
+sh tools/flash-recovery.sh backup
+# 2) 刷主线进 recovery
+sh tools/flash-recovery.sh flash /sdcard/Download/mainline-pdpm00.img
+# 3) 进 recovery：关机后 电源+音量下，或 adb reboot recovery
+#    - 屏幕有字 = simplefb 成了
+#    - 黑屏也可能内核在跑：回 Android 后看 ramoops
+su -c 'cat /sys/fs/pstore/console-ramoops* 2>/dev/null | tail -50'
+# 4) 还原
+sh tools/flash-recovery.sh restore
+```
+
+好处：主线把 recovery 搞坏也只是"recovery 不可用"，`boot` 完好，随时能恢复；
+不需要 fastboot/PC，也不会因为刷坏 boot 变成砖。

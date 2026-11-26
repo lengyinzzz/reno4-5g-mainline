@@ -10,7 +10,7 @@
  * 所有数值来源: stock boot.img 里的原厂 dtb（见 docs/stock-dtb-facts.md），
  * 不是猜的:
  *   TLMM       : /soc/pinctrl@f000000  qcom,lito-pinctrl  reg 0xf000000+0x1000000  irq 208
- *   debug UART : qcom,qup_uart@988000  qcom,msm-geni-console  SPI 355
+ *   debug UART : qcom,qup_uart@888000  qcom,msm-geni-console  SPI 603 (wrapper0 SE2)
  *   串口引脚    : gpio36 / gpio37  function "qup02"
  *   ramoops    : 0xb7e00000 + 0x400000
  *   msm-id     : 0x1b8 0x20000  (SM7250, platform type 0x20000)
@@ -100,23 +100,28 @@
 		};
 	};
 
-	/* QUPv3 wrapper 1 (0x9c0000)，SE2 = 调试串口 0x988000 */
-	geniqup@9c0000 {
+	/*
+	 * 真正的调试串口在 QUPv3 wrapper 0（0x8c0000）的 SE2 = 0x888000。
+	 * 依据：原厂 dtb 里 qup_uart@888000 是 status="ok"，SPI 603，
+	 *       且 cmdline 写着 earlycon=msm_geni_serial,0x888000。
+	 *       （0x988000 那个 qup_uart 是 wrapper1 SE2/qup12，原厂是 disabled，别搞错）
+	 */
+	geniqup@8c0000 {
 		compatible = "qcom,geni-se-qup";
-		reg = <0x0 0x009c0000 0x0 0x6000>;
+		reg = <0x0 0x008c0000 0x0 0x6000>;
 		clock-names = "m-ahb", "s-ahb";
-		clocks = <&gcc GCC_QUPV3_WRAP_1_M_AHB_CLK>,
-			 <&gcc GCC_QUPV3_WRAP_1_S_AHB_CLK>;
+		clocks = <&gcc GCC_QUPV3_WRAP_0_M_AHB_CLK>,
+			 <&gcc GCC_QUPV3_WRAP_0_S_AHB_CLK>;
 		#address-cells = <2>;
 		#size-cells = <2>;
 		ranges;
 
-		uart2: serial@988000 {
+		uart2: serial@888000 {
 			compatible = "qcom,geni-debug-uart";
-			reg = <0x0 0x00988000 0x0 0x4000>;
+			reg = <0x0 0x00888000 0x0 0x4000>;
 			clock-names = "se";
-			clocks = <&gcc GCC_QUPV3_WRAP1_S2_CLK>;
-			interrupts = <GIC_SPI 355 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&gcc GCC_QUPV3_WRAP0_S2_CLK>;
+			interrupts = <GIC_SPI 603 IRQ_TYPE_LEVEL_HIGH>;
 			pinctrl-names = "default";
 			pinctrl-0 = <&qup02_uart_pins>;
 			status = "okay";

@@ -13,7 +13,8 @@
 | `qcom,board-id` | 全 0（8 字节） | 同上 |
 | ramoops | `0xb7e00000 +0x400000`，record/console/ftrace 各 `0x40000`，pmsg `0x200000` | 首启无串口时唯一的 log 通道 |
 | TLMM | `/soc/pinctrl@f000000`，`qcom,lito-pinctrl`，`reg 0xf000000+0x1000000`，SPI 208，wakeup-parent = pdc | 引脚控制器节点 |
-| debug UART | `/soc/qcom,qup_uart@988000`，`qcom,msm-geni-console`，`reg 0x988000+0x4000`，SPI 355 | `earlycon` / `console=ttyMSM0` |
+| debug UART（真） | `/soc/qcom,qup_uart@888000`（wrapper0 SE2），`status="ok"`，SPI 603，clocks `<&gcc 63/85/86>`；原厂 cmdline `earlycon=msm_geni_serial,0x888000` | `console=ttyMSM0` |
+| 干扰项 | `/soc/qcom,qup_uart@988000`（wrapper1 SE2 = qup12），原厂 `status="disabled"`，SPI 355 | **不要**用它当 console |
 | UART 引脚 | `gpio36`, `gpio37`，function `qup02`（组 `qupv3_se2_2uart`） | TLMM 里写 pinmux |
 | QUP wrapper 1 | `/soc/qcom,qupv3_1_geni_se@9c0000` | geni-se-qup 节点基址 |
 | UFS | `/soc/ufshc@1d84000`，reg `ufs_mem 0x3000` + `ufs_ice 0x8000`，SPI 265，2 lanes，PHY `@0x1d87000` | M3 阶段 |

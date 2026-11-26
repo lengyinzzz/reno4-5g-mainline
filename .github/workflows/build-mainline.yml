@@ -1,0 +1,150 @@
+name: build-mainline
+
+# 基线: japq7s/sm7250-mainline（含 sm7250.dtsi + gcc-sm7250 + USB1 + SMMU + SPMI + LLCC）
+# 分支 pinctrl 额外带 drivers/pinctrl/qcom/pinctrl-sm7250.c（qcom,sm7250-pinctrl）
+# 本仓库只提供板级 dts 与打包脚本，不改基线树。
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_repo:
+        description: '基线仓库'
+        default: 'https://github.com/japq7s/sm7250-mainline'
+      base_ref:
+        description: '基线分支'
+        default: 'pinctrl'
+      stock_boot_url:
+        description: '可选：原厂 boot.img 直链（给了才打包成可刷 boot.img）'
+        default: ''
+      upload_release:
+        description: '上传到 Release'
+        type: boolean
+        default: false
+      release_tag:
+        description: 'Release tag'
+        default: 'mainline-v0'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 清理磁盘
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL || true
+
+      - name: 安装依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential bc bison flex libssl-dev libelf-dev \
+            lz4 xz-utils device-tree-compiler gcc-aarch64-linux-gnu unzip curl python3
+
+      - name: 取基线树
+        env:
+          REPO: ${{ inputs.base_repo }}
+          REF: ${{ inputs.base_ref }}
+        run: |
+          set -o pipefail
+          git clone --depth=1 --branch "$REF" "$REPO" linux
+          cd linux && git log --oneline -3 && head -5 Makefile
+
+      - name: 放入板级 dts
+        run: |
+          set -e
+          cp boot/dts/sm7250-pdpm00.dts linux/arch/arm64/boot/dts/qcom/
+          M=linux/arch/arm64/boot/dts/qcom/Makefile
+          grep -q 'sm7250-pdpm00.dtb' "$M" || \
+            printf 'dtb-$(CONFIG_ARCH_QCOM)\t+= sm7250-pdpm00.dtb\n' >> "$M"
+          tail -3 "$M"
+
+      - name: 生成配置
+        working-directory: linux
+        run: |
+          set -e
+          export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
+          make defconfig
+          # 基线树里的 SM7250 相关符号名不固定，先探测再开
+          SYMS=$(sed -n 's/^config \(.*7250.*\)/\1/p' \
+                   drivers/clk/qcom/Kconfig drivers/pinctrl/qcom/Kconfig \
+                   drivers/soc/qcom/Kconfig 2>/dev/null | sort -u)
+          echo "探测到的 SM7250 符号: $SYMS"
+          for s in $SYMS; do scripts/config -e "$s" || true; done
+          for s in ARCH_QCOM PINCTRL_QCOM SERIAL_QCOM_GENI SERIAL_QCOM_GENI_CONSOLE \
+                   QCOM_SMEM QCOM_SCM QCOM_RPMH QCOM_CLK_RPMH QCOM_RPMHPD QCOM_COMMAND_DB \
+                   HWSPINLOCK_QCOM PSTORE PSTORE_RAM PSTORE_CONSOLE DEBUG_INFO_NONE; do
+            scripts/config -e "$s" || true
+          done
+          make olddefconfig
+          grep -E "CONFIG_(ARCH_QCOM|PINCTRL_SM7250|SERIAL_QCOM_GENI_CONSOLE|QCOM_SMEM|PSTORE_RAM)=" .config || true
+
+      - name: 编译
+        working-directory: linux
+        run: |
+          set -o pipefail
+          export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
+          make -j"$(nproc)" Image dtbs 2>&1 | tee /tmp/build.log | tail -50
+          ls -la arch/arm64/boot/Image
+          ls -la arch/arm64/boot/dts/qcom/sm7250-pdpm00.dtb
+
+      - name: 校验 dtb
+        run: |
+          set -o pipefail
+          D=linux/arch/arm64/boot/dts/qcom/sm7250-pdpm00.dtb
+          python3 tools/fdt_dump.py "$D" --raw / | sed 's/ hex=.*//'
+          echo "--- 串口节点 ---"
+          python3 tools/fdt_dump.py "$D" --grep "serial@" | head -20
+
+      - name: 取 magiskboot
+        if: ${{ inputs.stock_boot_url != '' }}
+        run: |
+          set -o pipefail
+          U="https://gh-proxy.com/https://github.com/topjohnwu/Magisk/releases/download/v27.0/Magisk-v27.0.apk"
+          curl -L --retry 3 -o Magisk.apk "$U" || curl -L --retry 3 -o Magisk.apk \
+            "https://github.com/topjohnwu/Magisk/releases/download/v27.0/Magisk-v27.0.apk"
+          unzip -o -j Magisk.apk lib/x86_64/libmagiskboot.so -d mb
+          cp mb/libmagiskboot.so magiskboot && chmod +x magiskboot
+          ./magiskboot --help 2>&1 | head -3 || true
+
+      - name: 打包 boot.img
+        if: ${{ inputs.stock_boot_url != '' }}
+        run: |
+          set -o pipefail
+          curl -L --retry 3 -o stock_boot.img "${{ inputs.stock_boot_url }}"
+          ls -l stock_boot.img
+          mkdir -p pack out
+          cd pack
+          ../magiskboot unpack ../stock_boot.img
+          ls -la
+          cp ../linux/arch/arm64/boot/Image kernel
+          cp ../linux/arch/arm64/boot/dts/qcom/sm7250-pdpm00.dtb dtb
+          ../magiskboot repack ../stock_boot.img ../out/mainline-pdpm00.img
+          cd .. && sha256sum out/mainline-pdpm00.img
+
+      - name: 收集产物
+        run: |
+          mkdir -p out
+          cp linux/arch/arm64/boot/Image out/Image || true
+          cp linux/arch/arm64/boot/dts/qcom/sm7250-pdpm00.dtb out/ || true
+          cp linux/.config out/kernel.config || true
+          cp /tmp/build.log out/build.log || true
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mainline-pdpm00
+          path: out/
+          retention-days: 14
+
+      - name: 发 Release
+        if: ${{ inputs.upload_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          files: out/*
+          body: |
+            mainline lito / PDPM00 构建产物（基线 ${{ inputs.base_ref }}）
+            刷写前先 `fastboot boot`，回退用 bootbak 或 stock boot.img

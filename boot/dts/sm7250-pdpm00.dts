@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * OPPO Reno4 5G (PDPM00) — SM7250-AB "lito" 主线板级 dts
+ *
+ * 基线: japq7s/sm7250-mainline 分支 pinctrl (Linux 5.19-rc6)
+ *       它的 sm7250.dtsi 里 **没有** TLMM 与 GENI/UART 节点，本文件补上。
+ *
+ * 首启目标: 只求打到 debug 串口 (ttyMSM0)。UFS/USB/显示一律不碰。
+ *
+ * 所有数值来源: stock boot.img 里的原厂 dtb（见 docs/stock-dtb-facts.md），
+ * 不是猜的:
+ *   TLMM       : /soc/pinctrl@f000000  qcom,lito-pinctrl  reg 0xf000000+0x1000000  irq 208
+ *   debug UART : qcom,qup_uart@988000  qcom,msm-geni-console  SPI 355
+ *   串口引脚    : gpio36 / gpio37  function "qup02"
+ *   ramoops    : 0xb7e00000 + 0x400000
+ *   msm-id     : 0x1b8 0x20000  (SM7250, platform type 0x20000)
+ */
+
+/dts-v1/;
+
+#include "sm7250.dtsi"
+
+/ {
+	model = "OPPO Reno4 5G (PDPM00)";
+	compatible = "oppo,pdpm00", "qcom,lito";
+
+	/* ABL 用它挑 dtb；对不上可能直接不启动 */
+	qcom,msm-id = <0x1b8 0x20000>;
+	qcom,board-id = <0x0 0x0>;
+
+	aliases {
+		serial0 = &uart2;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+		bootargs = "console=ttyMSM0,115200n8 earlycon loglevel=8 ignore_loglevel";
+	};
+
+	reserved-memory {
+		/* 位置/长度照抄原厂 dtb，写错就是踩内存 */
+		ramoops@b7e00000 {
+			compatible = "ramoops";
+			reg = <0x0 0xb7e00000 0x0 0x400000>;
+			record-size = <0x40000>;
+			console-size = <0x40000>;
+			ftrace-size = <0x40000>;
+			pmsg-size = <0x200000>;
+		};
+	};
+};
+
+/*
+ * 如果 ABL 没有帮你填 /memory@80000000 的 size（首启 MMU 建表前就会挂），
+ * 取消下面这段注释，填本机的 DDR 实际大小，8GB 机型一般是 0x1 8000_0000 起算。
+ * 实测: MemTotal 7579008 kB（约 7.2 GiB 可用）
+ *
+ * &{/memory@80000000} {
+ *	reg = <0x0 0x80000000 0x0 0x1c0000000>;
+ * };
+ */
+
+&soc {
+	/* TLMM: 原厂 dtb 里叫 /soc/pinctrl@f000000，compatible 是 qcom,lito-pinctrl */
+	tlmm: pinctrl@f000000 {
+		compatible = "qcom,sm7250-pinctrl";
+		reg = <0x0 0x0f000000 0x0 0x1000000>;
+		interrupts = <GIC_SPI 208 IRQ_TYPE_LEVEL_HIGH>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		interrupt-controller;
+		#interrupt-cells = <2>;
+		wakeup-parent = <&pdc>;
+
+		qup02_uart_pins: qup02-uart-pins {
+			pins = "gpio36", "gpio37";
+			function = "qup02";
+			drive-strength = <2>;
+			bias-disable;
+		};
+	};
+
+	/* QUPv3 wrapper 1 (0x9c0000)，SE2 = 调试串口 0x988000 */
+	geniqup@9c0000 {
+		compatible = "qcom,geni-se-qup";
+		reg = <0x0 0x009c0000 0x0 0x6000>;
+		clock-names = "m-ahb", "s-ahb";
+		clocks = <&gcc GCC_QUPV3_WRAP_1_M_AHB_CLK>,
+			 <&gcc GCC_QUPV3_WRAP_1_S_AHB_CLK>;
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		uart2: serial@988000 {
+			compatible = "qcom,geni-debug-uart";
+			reg = <0x0 0x00988000 0x0 0x4000>;
+			clock-names = "se";
+			clocks = <&gcc GCC_QUPV3_WRAP1_S2_CLK>;
+			interrupts = <GIC_SPI 355 IRQ_TYPE_LEVEL_HIGH>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&qup02_uart_pins>;
+			status = "okay";
+		};
+	};
+};

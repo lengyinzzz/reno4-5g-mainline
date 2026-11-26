@@ -84,14 +84,31 @@ jobs:
           make olddefconfig
           grep -E "CONFIG_(ARCH_QCOM|PINCTRL_SM7250|SERIAL_QCOM_GENI_CONSOLE|QCOM_SMEM|PSTORE_RAM)=" .config || true
 
-      - name: 编译
+      - name: 环境自检
+        run: |
+          nproc; free -m; df -h /; gcc --version | head -1; aarch64-linux-gnu-gcc --version | head -1
+
+      - name: 编译 Image
         working-directory: linux
         run: |
-          set -o pipefail
           export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
-          make -j"$(nproc)" Image dtbs 2>&1 | tee /tmp/build.log | tail -50
-          ls -la arch/arm64/boot/Image
-          ls -la arch/arm64/boot/dts/qcom/sm7250-pdpm00.dtb
+          set +e
+          make -j2 Image > /tmp/build_img.log 2>&1
+          rc=$?
+          echo "make Image rc=$rc, 日志 $(wc -l < /tmp/build_img.log) 行"
+          tail -120 /tmp/build_img.log
+          exit $rc
+
+      - name: 编译 dtbs
+        working-directory: linux
+        run: |
+          export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
+          set +e
+          make -j2 dtbs > /tmp/build_dtb.log 2>&1
+          rc=$?
+          echo "make dtbs rc=$rc"
+          tail -80 /tmp/build_dtb.log
+          exit $rc
 
       - name: 校验 dtb
         run: |
@@ -133,7 +150,8 @@ jobs:
           cp linux/arch/arm64/boot/Image out/Image || true
           cp linux/arch/arm64/boot/dts/qcom/sm7250-pdpm00.dtb out/ || true
           cp linux/.config out/kernel.config || true
-          cp /tmp/build.log out/build.log || true
+          cp /tmp/build_img.log out/build_img.log || true
+          cp /tmp/build_dtb.log out/build_dtb.log || true
           ls -la out
 
       - uses: actions/upload-artifact@v4
